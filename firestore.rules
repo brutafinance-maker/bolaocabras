@@ -1,0 +1,126 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable, hardened global helpers
+    function isValidId(id) { 
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); 
+    }
+    
+    function incoming() { 
+      return request.resource.data; 
+    }
+    
+    function existing() { 
+      return resource.data; 
+    }
+    
+    function isSignedIn() { 
+      return request.auth != null; 
+    }
+    
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Validation Blueprint for User Profiles
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'name', 'username', 'email', 'createdAt', 'points', 'totalPredictions'])
+          && data.keys().size() == 7
+          && data.uid is string && data.uid.size() <= 128
+          && data.name is string && data.name.size() <= 100 && data.name.size() > 0
+          && data.username is string && data.username.size() <= 50 && data.username.size() > 0
+          && data.email is string && data.email.size() <= 100
+          && data.points is int
+          && data.totalPredictions is int
+          && (data.createdAt is timestamp || data.createdAt == request.time);
+    }
+
+    // Validation Blueprint for Predictions
+    function isValidPrediction(data) {
+      return data.keys().hasAll(['userId', 'matchId', 'homeGoals', 'awayGoals', 'createdAt'])
+          && data.keys().size() == 5
+          && data.userId is string && data.userId.size() <= 128
+          && data.matchId is int
+          && data.homeGoals is int && data.homeGoals >= 0 && data.homeGoals <= 99
+          && data.awayGoals is int && data.awayGoals >= 0 && data.awayGoals <= 99
+          && (data.createdAt is timestamp || data.createdAt == request.time);
+    }
+
+    // Validation Blueprint for Matches (System managed, read-only for users)
+    function isValidMatch(data) {
+      return data.keys().hasAll(['matchId', 'homeTeam', 'awayTeam', 'status'])
+          && data.matchId is int
+          && data.homeTeam is string && data.homeTeam.size() <= 100
+          && data.awayTeam is string && data.awayTeam.size() <= 100
+          && data.status is string && data.status.size() <= 50;
+    }
+
+    // Validation Blueprint for Rankings Standings (System managed)
+    function isValidRanking(data) {
+      return data.keys().hasAll(['userId', 'name', 'username', 'points', 'lastUpdatedAt'])
+          && data.keys().size() == 5
+          && data.userId is string && data.userId.size() <= 128
+          && data.name is string && data.name.size() <= 100
+          && data.username is string && data.username.size() <= 50
+          && data.points is int
+          && (data.lastUpdatedAt is timestamp || data.lastUpdatedAt == request.time);
+    }
+
+    // 1. users/{userId} collection
+    match /users/{userId} {
+      // Allow read for authenticated requests
+      allow get: if isSignedIn();
+      allow list: if isSignedIn();
+      
+      // Allow creation only if the user is writing their own profile and conforms to the schema
+      allow create: if isOwner(userId) && isValidUser(incoming());
+      
+      // Allow updates to names, usernames, and calculated totals, verifying identity and immutability of createdAt/uid
+      allow update: if isOwner(userId) 
+          && isValidUser(incoming()) 
+          && incoming().uid == existing().uid
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'username', 'points', 'totalPredictions'])
+          );
+          
+      allow delete: if false; // profiles are non-deletable through client
+    }
+
+    // 2. predictions/{predictionId} collection
+    match /predictions/{predictionId} {
+      allow get: if isSignedIn() && (existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid);
+      
+      allow create: if isSignedIn() 
+          && isOwner(incoming().userId) 
+          && isValidPrediction(incoming());
+          
+      allow update: if isSignedIn() 
+          && isOwner(existing().userId) 
+          && isOwner(incoming().userId) 
+          && isValidPrediction(incoming())
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['homeGoals', 'awayGoals', 'createdAt'])
+          );
+          
+      allow delete: if isSignedIn() && isOwner(existing().userId);
+    }
+
+    // 3. matches/{matchId} collection
+    match /matches/{matchId} {
+      allow read: if isSignedIn();
+      allow write: if false; // Strictly read-only for public SDK clients
+    }
+
+    // 4. rankings/{rankingId} collection
+    match /rankings/{rankingId} {
+      allow read: if isSignedIn();
+      allow write: if false; // Strictly read-only for public SDK clients
+    }
+  }
+}

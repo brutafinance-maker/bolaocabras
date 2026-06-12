@@ -1,0 +1,6 @@
+{
+  "name": "Bolão da Copa",
+  "description": "Uma plataforma moderna para fazer palpites de jogos da Copa do Mundo com dados dinâmicos.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
