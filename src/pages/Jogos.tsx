@@ -1,8 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import { Trophy, RefreshCw, AlertTriangle, Calendar, Clock, Database, ShieldAlert, Plus, Minus, Star, Award, Sparkles, Check } from 'lucide-react';
-import { getWorldCupMatches, getFootballDataStatus, FootballMatch } from '../services/api';
+import { getAllMatches } from '../services/matchService';
+import { FootballMatch } from '../data/matches';
 import { calculateScore, PredictionPayload } from '../services/scoring';
 import { isMatchValidForBolao } from '../services/featuredTeams';
+
+const getFriendlyStatus = (status: string): string => {
+  const s = status ? status.toUpperCase() : '';
+  if (s === 'FINISHED' || s === 'ENCERRADO') return 'Encerrado';
+  if (s === 'AO VIVO' || s === 'LIVE' || s === 'IN_PLAY') return 'Ao Vivo';
+  return 'Agendado';
+};
 
 interface JogosProps {
   predictions: Record<number, PredictionPayload>;
@@ -20,7 +28,6 @@ export default function Jogos({
   const [matches, setMatches] = useState<FootballMatch[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
-  const [apiKeyConfigured, setApiKeyConfigured] = useState<boolean>(true);
   const [activeFilter, setActiveFilter] = useState<string>('Todos');
 
   // Controle local temporário de palpite durante a edição para maior agilidade no clique
@@ -31,12 +38,8 @@ export default function Jogos({
       setLoading(true);
       setError(null);
 
-      // Verificar status da API Key primeiro
-      const status = await getFootballDataStatus();
-      setApiKeyConfigured(status.configured);
-
-      // Buscar partidas da Copa do Mundo
-      const data = await getWorldCupMatches();
+      // Buscar partidas locais estruturadas
+      const data = await getAllMatches();
       setMatches(data);
     } catch (err: any) {
       console.error('[Jogos Page] Falha ao carregar tabela de jogos:', err);
@@ -100,6 +103,16 @@ export default function Jogos({
   };
 
   const handleUpdateGoals = (matchId: number, isHome: boolean, increment: boolean) => {
+    const match = matches.find(m => m.matchId === matchId);
+    if (match) {
+      const matchTime = new Date(match.date).getTime();
+      const friendlyStatus = getFriendlyStatus(match.status);
+      if (Date.now() >= matchTime || friendlyStatus === 'Encerrado' || friendlyStatus === 'Ao Vivo') {
+        console.warn(`[handleUpdateGoals] Partida ${matchId} está fechada para palpites.`);
+        return;
+      }
+    }
+
     const currentPred = predictions[matchId];
     
     // Pegar do draft ou do palpite armazenado, ou começar em 0
@@ -153,10 +166,10 @@ export default function Jogos({
           <button
             onClick={fetchMatchesData}
             className="flex items-center gap-2 bg-stone-900 hover:bg-stone-850 p-2 text-stone-300 hover:text-stone-100 rounded-xl border border-stone-800 text-xs font-semibold tracking-wide transition-all cursor-pointer"
-            title="Atualizar dados da API"
+            title="Recarregar tabela de jogos"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-emerald-400' : ''}`} />
-            Sincronizar
+            Recarregar
           </button>
           
           <span className="flex items-center gap-1.5 bg-emerald-950/40 text-emerald-400 text-xs px-3 py-2 rounded-xl border border-emerald-900/30 font-bold font-mono">
@@ -206,28 +219,11 @@ export default function Jogos({
         </div>
       </div>
 
-      {/* Alerta de chave ausente */}
-      {!apiKeyConfigured && (
-        <div id="api-warning-banner" className="bg-amber-950/20 border border-amber-900/40 rounded-2xl p-5 flex flex-col sm:flex-row items-start sm:items-center gap-4">
-          <div className="p-3 bg-amber-950/80 border border-amber-800 rounded-xl text-amber-400 shrink-0">
-            <ShieldAlert className="w-6 h-6" />
-          </div>
-          <div className="space-y-1.5 flex-grow">
-            <h4 className="text-sm font-bold text-stone-100 font-sans uppercase tracking-wide">
-              Chave de API do Football-Data.org não configurada
-            </h4>
-            <p className="text-xs text-stone-400 leading-relaxed font-mono">
-              Para integrar com os jogos reais da copa do mundo, adicione o parâmetro <span className="text-amber-400 font-bold">FOOTBALL_DATA_API_KEY</span> nas configurações (Secrets) do seu projeto no AI Studio. O sistema está rodando em modo sandbox ou de demonstração.
-            </p>
-          </div>
-        </div>
-      )}
-
       {loading ? (
         <div className="py-20 flex flex-col items-center justify-center space-y-4">
           <RefreshCw className="w-10 h-10 text-emerald-400 animate-spin" />
           <p className="text-xs text-stone-400 font-mono tracking-widest uppercase">
-            Sincronizando partidas da Copa do Mundo...
+            Carregando partidas da Copa do Mundo...
           </p>
         </div>
       ) : error ? (
@@ -304,7 +300,8 @@ export default function Jogos({
           <div id="matches-grid" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {filteredMatches.map((match) => {
               const translatedStageStr = translateStageWord(match.stage);
-              const translatedStatusStr = match.status;
+              const translatedStatusStr = getFriendlyStatus(match.status);
+              const isLocked = Date.now() >= new Date(match.date).getTime() || translatedStatusStr === 'Encerrado' || translatedStatusStr === 'Ao Vivo';
 
               // Identificar se há placar no full-time
               const hasScore = match.homeScore !== null && match.awayScore !== null;
@@ -441,7 +438,7 @@ export default function Jogos({
                       {/* Seleção de Gols Mandante (Casa) */}
                       <div className="flex items-center gap-2">
                         <button
-                          disabled={translatedStatusStr === 'Encerrado'}
+                          disabled={isLocked}
                           onClick={() => handleUpdateGoals(match.matchId, true, false)}
                           className="w-7 h-7 bg-stone-900 hover:bg-stone-850 border border-stone-800 rounded-xl flex items-center justify-center text-stone-300 select-none hover:border-stone-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                         >
@@ -451,7 +448,7 @@ export default function Jogos({
                           {pHome}
                         </span>
                         <button
-                          disabled={translatedStatusStr === 'Encerrado'}
+                          disabled={isLocked}
                           onClick={() => handleUpdateGoals(match.matchId, true, true)}
                           className="w-7 h-7 bg-stone-900 hover:bg-stone-850 border border-stone-800 rounded-xl flex items-center justify-center text-stone-300 select-none hover:border-stone-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                         >
@@ -465,7 +462,7 @@ export default function Jogos({
                       {/* Seleção de Gols Visitante (Fora) */}
                       <div className="flex items-center gap-2">
                         <button
-                          disabled={translatedStatusStr === 'Encerrado'}
+                          disabled={isLocked}
                           onClick={() => handleUpdateGoals(match.matchId, false, false)}
                           className="w-7 h-7 bg-stone-900 hover:bg-stone-850 border border-stone-800 rounded-xl flex items-center justify-center text-stone-300 select-none hover:border-stone-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                         >
@@ -475,7 +472,7 @@ export default function Jogos({
                           {pAway}
                         </span>
                         <button
-                          disabled={translatedStatusStr === 'Encerrado'}
+                          disabled={isLocked}
                           onClick={() => handleUpdateGoals(match.matchId, false, true)}
                           className="w-7 h-7 bg-stone-900 hover:bg-stone-850 border border-stone-800 rounded-xl flex items-center justify-center text-stone-300 select-none hover:border-stone-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                         >
@@ -519,7 +516,7 @@ export default function Jogos({
                       </div>
                     )}
 
-                    {translatedStatusStr === 'Encerrado' && (
+                    {isLocked && (
                       <p className="text-[9px] text-stone-600 text-center font-mono italic">
                         🚫 Palpites encerrados para esta partida.
                       </p>

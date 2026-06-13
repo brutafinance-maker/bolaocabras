@@ -20,7 +20,7 @@ export default function Footer() {
         <div className="flex flex-wrap justify-center gap-4 text-xs">
           <div className="flex items-center gap-1.5 bg-stone-900 border border-stone-800 px-3 py-1.5 rounded-lg text-[10px] sm:text-xs">
             <Database className="w-3.5 h-3.5 text-emerald-500" />
-            <span>Dados: <a href="https://www.football-data.org/" target="_blank" rel="noopener noreferrer" className="text-emerald-400 hover:underline">Football-Data.org</a></span>
+            <span>Dados: <span className="text-emerald-400 font-semibold">Locais do Bolão</span></span>
           </div>
           <div className="flex items-center gap-1.5 bg-stone-900 border border-stone-800 px-3 py-1.5 rounded-lg text-[10px] sm:text-xs" title="Pronto para Firestore Database">
             <ShieldCheck className="w-3.5 h-3.5 text-amber-500" />
